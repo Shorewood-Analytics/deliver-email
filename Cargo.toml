@@ -1,0 +1,10 @@
+[package]
+name = "deliver-email"
+version = "0.1.0"
+edition = "2024"
+description = "deliver-email"
+
+[dependencies]
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
