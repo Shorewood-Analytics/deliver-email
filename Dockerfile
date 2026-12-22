@@ -8,4 +8,4 @@ COPY --from=build /app/target/release/deliver-email /usr/local/bin/app
 ENV APP_DATA=/data
 VOLUME ["/data"]
 USER 65534:65534
-CMD ["app"]
+CMD ["app", "serve"]

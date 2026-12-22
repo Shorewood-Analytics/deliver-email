@@ -2,6 +2,14 @@
 services:
   app:
     build: .
+    # Placeholder defaults let the app start; set real values to reach a mail server.
+    environment:
+      IMAP_HOST: ${IMAP_HOST:-imap.example.invalid}
+      SMTP_HOST: ${SMTP_HOST:-smtp.example.invalid}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      MAIL_USERNAME: ${MAIL_USERNAME:-nobody@example.invalid}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-unset}
+      TS_ALLOWED_USERS: ${TS_ALLOWED_USERS:-}
     volumes:
       - appdata:/data
     depends_on:
