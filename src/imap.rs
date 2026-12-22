@@ -2,7 +2,7 @@
 
 use std::{fmt::Debug, sync::Arc};
 
-use async_imap::{Client, Session, types::Fetch, types::Flag};
+use async_imap::{Authenticator, Client, Session, types::Fetch, types::Flag};
 use futures_util::TryStreamExt;
 use mail_parser::{AddressList, Message, MessageParser};
 use serde::Serialize;
@@ -12,7 +12,7 @@ use tokio::{
 };
 use tokio_rustls::{TlsConnector, rustls};
 
-use crate::{Error, Server, timed};
+use crate::{Auth, Error, Server, timed};
 
 /// The largest message [`read`] will download.
 const MAX_MESSAGE_BYTES: u32 = 10 * 1024 * 1024;
@@ -40,12 +40,12 @@ pub struct Email {
 /// # Errors
 /// Fails if the server cannot be reached, rejects the login or times out.
 pub async fn list(server: &Server, unread_only: bool, limit: usize) -> Result<Vec<Summary>, Error> {
-    timed(async {
+    Box::pin(timed(async {
         let mut session = connect(server).await?;
         let found = list_in(&mut session, unread_only, limit).await?;
         session.logout().await.ok();
         Ok(found)
-    })
+    }))
     .await
 }
 
@@ -54,12 +54,12 @@ pub async fn list(server: &Server, unread_only: bool, limit: usize) -> Result<Ve
 /// # Errors
 /// As [`list`], plus [`Error::NotFound`] and [`Error::TooLarge`].
 pub async fn read(server: &Server, uid: u32) -> Result<Email, Error> {
-    timed(async {
+    Box::pin(timed(async {
         let mut session = connect(server).await?;
         let email = read_in(&mut session, uid).await?;
         session.logout().await.ok();
         Ok(email)
-    })
+    }))
     .await
 }
 
@@ -87,11 +87,38 @@ async fn connect(
         .read_response()
         .await?
         .ok_or_else(|| std::io::Error::other("no greeting from IMAP server"))?;
-    let session = client
-        .login(&server.username, &server.password)
+    match &server.auth {
+        Auth::Password(password) => Ok(client
+            .login(&server.username, password)
+            .await
+            .map_err(|(error, _)| error)?),
+        Auth::OAuth(oauth) => {
+            let token = oauth.access_token().await?;
+            xoauth2(client, &server.username, &token).await
+        }
+    }
+}
+
+struct XOauth2(Option<String>);
+
+impl Authenticator for XOauth2 {
+    type Response = String;
+
+    // A second challenge carries the error; an empty reply lets the server finish.
+    fn process(&mut self, _challenge: &[u8]) -> String {
+        self.0.take().unwrap_or_default()
+    }
+}
+
+async fn xoauth2<S>(client: Client<S>, user: &str, token: &str) -> Result<Session<S>, Error>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Debug + Send,
+{
+    let response = XOauth2(Some(format!("user={user}\x01auth=Bearer {token}\x01\x01")));
+    Ok(client
+        .authenticate("XOAUTH2", response)
         .await
-        .map_err(|(error, _)| error)?;
-    Ok(session)
+        .map_err(|(error, _)| error)?)
 }
 
 async fn list_in<S>(
@@ -259,5 +286,34 @@ mod tests {
             read_in(&mut session, 8).await,
             Err(Error::NotFound)
         ));
+    }
+
+    /// Answers one XOAUTH2 exchange, rejecting any token but `good`.
+    async fn fake_auth(stream: DuplexStream) {
+        let mut lines = BufReader::new(stream).lines();
+        let line = lines.next_line().await.unwrap().unwrap();
+        let (tag, command) = line.split_once(' ').unwrap();
+        assert_eq!(command, "AUTHENTICATE XOAUTH2");
+        lines.get_mut().write_all(b"+ \r\n").await.unwrap();
+        let sent = lines.next_line().await.unwrap().unwrap();
+        // base64 of "user=u\x01auth=Bearer good\x01\x01"
+        let reply = if sent == "dXNlcj11AWF1dGg9QmVhcmVyIGdvb2QBAQ==" {
+            format!("{tag} OK done\r\n")
+        } else {
+            lines.get_mut().write_all(b"+ e30=\r\n").await.unwrap();
+            assert_eq!(lines.next_line().await.unwrap().unwrap(), "");
+            format!("{tag} NO bad token\r\n")
+        };
+        lines.get_mut().write_all(reply.as_bytes()).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn signs_in_with_xoauth2() {
+        for (token, accepted) in [("good", true), ("bad", false)] {
+            let (near, far) = tokio::io::duplex(4096);
+            tokio::spawn(fake_auth(far));
+            let result = xoauth2(Client::new(near), "u", token).await;
+            assert_eq!(result.is_ok(), accepted);
+        }
     }
 }

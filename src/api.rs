@@ -115,7 +115,7 @@ impl IntoResponse for Error {
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::Timeout => StatusCode::GATEWAY_TIMEOUT,
-            Self::Imap(_) | Self::Smtp(_) | Self::Io(_) => {
+            Self::OAuth(_) | Self::Imap(_) | Self::Smtp(_) | Self::Io(_) => {
                 // Details go to the log, not to the caller.
                 eprintln!("{self}");
                 return failure(StatusCode::BAD_GATEWAY, "mail server error");
@@ -138,7 +138,7 @@ mod tests {
             host: "127.0.0.1".into(),
             port: 1,
             username: "u".into(),
-            password: "p".into(),
+            auth: crate::Auth::Password("p".into()),
         };
         let app = App {
             imap: server.clone(),

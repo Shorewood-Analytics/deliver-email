@@ -1,12 +1,14 @@
 //! Send plain text mail. Port 587 uses STARTTLS; other ports use TLS from the start.
 
 use lettre::{
-    AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor, message::Mailbox,
-    message::header::ContentType, transport::smtp::authentication::Credentials,
+    AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
+    message::Mailbox,
+    message::header::ContentType,
+    transport::smtp::authentication::{Credentials, Mechanism},
 };
 use serde::Deserialize;
 
-use crate::{Error, Server, timed};
+use crate::{Auth, Error, Server, timed};
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -30,14 +32,18 @@ pub async fn send(server: &Server, from: &str, mail: &Outgoing) -> Result<(), Er
     } else {
         AsyncSmtpTransport::<Tokio1Executor>::relay(&server.host)?
     };
-    let transport = builder
-        .port(server.port)
-        .credentials(Credentials::new(
-            server.username.clone(),
-            server.password.clone(),
-        ))
-        .build();
     timed(async {
+        let (secret, builder) = match &server.auth {
+            Auth::Password(password) => (password.clone(), builder),
+            Auth::OAuth(oauth) => (
+                oauth.access_token().await?,
+                builder.authentication(vec![Mechanism::Xoauth2]),
+            ),
+        };
+        let transport = builder
+            .port(server.port)
+            .credentials(Credentials::new(server.username.clone(), secret))
+            .build();
         transport.send(message).await?;
         Ok(())
     })

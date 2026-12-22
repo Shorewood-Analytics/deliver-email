@@ -11,12 +11,25 @@ Settings come from the environment (all but the password also have flags; see `-
 | `IMAP_HOST`, `SMTP_HOST` | required | |
 | `IMAP_PORT` | `993` | TLS |
 | `SMTP_PORT` | `465` | `587` uses STARTTLS; others use TLS from the start |
-| `MAIL_USERNAME`, `MAIL_PASSWORD` | required | many providers need an app password |
+| `MAIL_USERNAME` | required | |
+| `MAIL_PASSWORD` | | password or app password; not needed with OAuth |
+| `OAUTH_PROVIDER` | | `google` or `microsoft`; turns OAuth on |
+| `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET` | | your app registration; Microsoft public clients have no secret |
+| `OAUTH_TOKEN_FILE` | | where the refresh token is kept |
 | `MAIL_FROM` | the username | |
 | `TS_ALLOWED_USERS` | nobody | comma-separated Tailscale logins |
 | `LISTEN` | `127.0.0.1:8000` | loopback only |
 
-OAuth sign-in is not supported.
+## Signing in
+
+**App password:** put it in `MAIL_PASSWORD`.
+
+**OAuth:** register your own app with the provider, set the `OAUTH_*` variables, then run `deliver-email login` once.
+
+- Google: create an OAuth client of type *Desktop app* in Google Cloud. Hosts: `imap.gmail.com`, `smtp.gmail.com`.
+- Microsoft: register an app in Entra with the redirect URI `http://localhost` under *Mobile and desktop applications*. Hosts: `outlook.office365.com`, and `smtp.office365.com` with `SMTP_PORT=587`.
+
+The token file is a secret: it grants access to the mailbox. With Docker, run `docker compose run --rm app app login`.
 
 ## CLI
 
@@ -51,7 +64,7 @@ docker compose -f compose.yaml -f compose.tailscale.yaml up -d app
 
 ## Library
 
-`deliver_email::imap::{list, read}` and `deliver_email::smtp::send`, each taking a `deliver_email::Server`.
+`deliver_email::imap::{list, read}` and `deliver_email::smtp::send`, each taking a `deliver_email::Server`; OAuth is in `deliver_email::oauth`.
 
 ## Checks
 

@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod imap;
+pub mod oauth;
 pub mod smtp;
 
 /// How long one IMAP or SMTP operation may take in total.
@@ -13,7 +14,15 @@ pub struct Server {
     pub host: String,
     pub port: u16,
     pub username: String,
-    pub password: String,
+    pub auth: Auth,
+}
+
+#[derive(Clone)]
+pub enum Auth {
+    /// A password or app password.
+    Password(String),
+    /// XOAUTH2. Share one between IMAP and SMTP so they share the token cache.
+    OAuth(std::sync::Arc<oauth::OAuth>),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -26,6 +35,8 @@ pub enum Error {
     TooLarge,
     #[error("mail server timed out")]
     Timeout,
+    #[error("OAuth: {0}")]
+    OAuth(String),
     #[error("IMAP: {0}")]
     Imap(#[from] async_imap::error::Error),
     #[error("SMTP: {0}")]
