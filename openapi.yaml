@@ -1,13 +1,17 @@
 openapi: 3.1.0
 info:
   title: deliver-email
-  description: "deliver-email"
+  description: >-
+    Check and send mail. Reach it through `tailscale serve`, which adds the
+    Tailscale-User-Login header that the mail routes require.
   version: 0.1.0
   contact:
     url: https://github.com/Shorewood-Analytics/deliver-email
 servers:
   - url: http://localhost:8000
 tags:
+  - name: mail
+    description: Reading and sending mail
   - name: health
     description: Liveness checks
 paths:
@@ -29,3 +33,129 @@ paths:
                   status:
                     type: string
                     const: ok
+  /messages:
+    get:
+      operationId: listMessages
+      summary: List INBOX messages
+      description: Newest first. Does not mark anything as read.
+      tags: [mail]
+      parameters:
+        - name: unread
+          in: query
+          schema: {type: boolean, default: false}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 0, maximum: 100, default: 20}
+      responses:
+        "200":
+          description: Message summaries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Summary"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+        "504":
+          $ref: "#/components/responses/Error"
+  /messages/{uid}:
+    get:
+      operationId: getMessage
+      summary: Read one message
+      description: Returns headers and the plain text body, up to 10 MiB.
+      tags: [mail]
+      parameters:
+        - name: uid
+          in: path
+          required: true
+          schema: {type: integer, minimum: 0}
+      responses:
+        "200":
+          description: The message
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Summary"
+                  - type: object
+                    required: [body]
+                    properties:
+                      body: {type: string}
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+        "504":
+          $ref: "#/components/responses/Error"
+  /send:
+    post:
+      operationId: sendMessage
+      summary: Send a plain text message
+      description: After a 504 the message may or may not have been sent.
+      tags: [mail]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to, subject, body]
+              additionalProperties: false
+              properties:
+                to: {type: array, items: {type: string}, minItems: 1}
+                cc: {type: array, items: {type: string}}
+                bcc: {type: array, items: {type: string}}
+                subject: {type: string}
+                body: {type: string}
+      responses:
+        "204":
+          description: Accepted by the SMTP server
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "415":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+        "504":
+          $ref: "#/components/responses/Error"
+components:
+  responses:
+    Error:
+      description: The request failed
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error: {type: string}
+        text/plain:
+          schema: {type: string}
+  schemas:
+    Summary:
+      type: object
+      required: [uid, from, to, subject, date, seen]
+      properties:
+        uid: {type: integer}
+        from: {type: array, items: {type: string}}
+        to: {type: array, items: {type: string}}
+        subject: {type: string}
+        date: {type: [string, "null"]}
+        seen: {type: boolean}
